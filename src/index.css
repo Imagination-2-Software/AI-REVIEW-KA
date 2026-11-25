@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --primary: #14243B;
+    --secondary: #1F54B0;
+    --gold: #C29043;
+    --gold-light: #DFBE82;
+    --bg-main: #F4EFE6;
+    --bg-beige: #FAF6EF;
+    --card: #FAF6EF;
+    --card-surface: #EDE5D8;
+    --text-primary: #14243B;
+    --text-secondary: #5C5549;
+    --text-muted: #82796B;
+    --success: #15803D;
+    --border: #E2D9C8;
+    --border-subtle: #EBE4D6;
+  }
+
+  body {
+    background-color: #F4EFE6;
+    color: #14243B;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, h3, .font-serif-luxury {
+    font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+  }
+}
+
+/* Luxury Beige Hospitality Theme Overrides */
+.bg-white {
+  background-color: #FAF6EF !important;
+}
+
+.bg-\[\#F7F9FC\], .bg-\[\#F5F0E8\], .bg-\[\#F4EFE6\] {
+  background-color: #F4EFE6 !important;
+}
+
+.bg-slate-50 {
+  background-color: #EFE8DC !important;
+}
+
+.bg-slate-100 {
+  background-color: #E7DFD0 !important;
+}
+
+.border-\[\#E5EAF1\], .border-\[\#E6DFD3\], .border-\[\#E2D9C8\] {
+  border-color: #E2D9C8 !important;
+}
+
+.border-slate-100, .border-slate-200 {
+  border-color: #E2D9C8 !important;
+}
+
+/* Custom classy typography & ornamental accents */
+.font-display {
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+.font-serif {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+.font-sans {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+/* Subtle gold foil border effect */
+.border-gold-subtle {
+  border-color: rgba(194, 144, 67, 0.35);
+}
+
+.shadow-luxury {
+  box-shadow: 0 10px 30px -5px rgba(20, 36, 59, 0.07), 0 4px 12px -2px rgba(194, 144, 67, 0.05);
+}
+
+/* Custom smooth transitions and utility styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #eae3d5;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbbfad;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #a89a84;
+}
+
+@keyframes pulse-subtle {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.88; transform: scale(1.015); }
+}
+
+.animate-subtle-pulse {
+  animation: pulse-subtle 3.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
