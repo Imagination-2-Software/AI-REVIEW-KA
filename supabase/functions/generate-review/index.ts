@@ -1,4 +1,3 @@
-import { GoogleGenAI } from 'npm:@google/genai';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const corsHeaders = {
@@ -228,6 +227,7 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
 
     if (hotelError) {
+      console.error('Hotel lookup error:', hotelError.code, hotelError.message);
       return jsonResponse({ success: false, error: 'Failed to verify hotel record.' }, 500);
     }
     if (!hotel) {
@@ -325,9 +325,10 @@ STRICT RULES:
 5. Length: 50 to 90 words. Sound completely human — no hashtags, no bullet points, no markdown, no robotic clichés.
 6. UNIQUENESS: Use a fresh opening sentence, unique transitions, and varied vocabulary. Do NOT reuse any phrasing from the recent reviews list.`;
 
-    const ai = new GoogleGenAI({ apiKey: geminiApiKey });
     let savedReviewId = '';
     let finalReview = '';
+    let usedModel = 'gemini-2.0-flash';
+    const candidateModels = ['gemini-2.0-flash', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.8-flash'];
 
     // 4. Generate, normalize, hash, check duplicate, and persist (max 3 attempts)
     for (let attempt = 0; attempt < MAX_RETRY_ATTEMPTS; attempt++) {
@@ -347,17 +348,72 @@ Write one fresh, natural Google review now:`;
 
       let candidate = '';
       try {
-        const response = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: userPrompt,
-          config: {
-            systemInstruction,
-            temperature: 1.0,
-            topP: 0.95,
-          },
-        });
-        candidate = (response.text || '').trim().replace(/^["']|["']$/g, '');
-      } catch {
+        let lastErrStatus = 'HTTP_502';
+        for (const modelName of candidateModels) {
+          try {
+            const geminiRes = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: AbortSignal.timeout(10000),
+                body: JSON.stringify({
+                  system_instruction: { parts: [{ text: systemInstruction }] },
+                  contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+                  generationConfig: {
+                    temperature: 1.0,
+                    topP: 0.95,
+                  },
+                }),
+              }
+            );
+
+            if (geminiRes.status === 404 || geminiRes.status === 503 || geminiRes.status === 429) {
+              const errBody = await geminiRes.json().catch(() => ({}));
+              lastErrStatus = errBody?.error?.status || `HTTP_${geminiRes.status}`;
+              console.warn('Gemini model fallback:', modelName, geminiRes.status, lastErrStatus);
+              continue;
+            }
+
+            if (!geminiRes.ok) {
+              const errBody = await geminiRes.json().catch(() => ({}));
+              const errStatus = errBody?.error?.status || `HTTP_${geminiRes.status}`;
+              console.error('Gemini API error:', modelName, geminiRes.status, errStatus);
+              return jsonResponse(
+                {
+                  success: false,
+                  error: 'AI review generation service is temporarily unavailable.',
+                  reason: errStatus,
+                },
+                502
+              );
+            }
+
+            const geminiJson = await geminiRes.json();
+            const rawText =
+              geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+            candidate = String(rawText).trim().replace(/^["']|["']$/g, '');
+            usedModel = modelName;
+            break;
+          } catch (modelErr) {
+            lastErrStatus = modelErr instanceof Error && modelErr.name === 'TimeoutError' ? 'TIMEOUT' : 'FETCH_ERROR';
+            console.warn('Gemini model fetch exception:', modelName, lastErrStatus);
+            continue;
+          }
+        }
+
+        if (!candidate) {
+          return jsonResponse(
+            {
+              success: false,
+              error: 'AI review generation service is temporarily unavailable.',
+              reason: lastErrStatus,
+            },
+            502
+          );
+        }
+      } catch (err) {
+        console.error('Gemini fetch error:', err instanceof Error ? err.message : 'unknown');
         return jsonResponse(
           { success: false, error: 'AI review generation service is temporarily unavailable.' },
           502
@@ -395,7 +451,8 @@ Write one fresh, natural Google review now:`;
           normalized_review: normalized,
           review_hash: reviewHash,
           language,
-          generation_model: 'gemini-2.5-flash',
+          rating,
+          generation_model: usedModel,
           generation_status: 'completed',
           regeneration_count: regenerationCount + attempt,
           google_redirected: false,

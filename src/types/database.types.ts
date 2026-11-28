@@ -134,6 +134,7 @@ export interface Database {
           normalized_review: string;
           review_hash: string;
           language: 'en' | 'hi' | 'hinglish';
+          rating: number;
           generation_model: string;
           generation_status: string;
           regeneration_count: number;
@@ -148,6 +149,7 @@ export interface Database {
           normalized_review: string;
           review_hash: string;
           language?: 'en' | 'hi' | 'hinglish';
+          rating?: number;
           generation_model?: string;
           generation_status?: string;
           regeneration_count?: number;
@@ -162,6 +164,7 @@ export interface Database {
           normalized_review?: string;
           review_hash?: string;
           language?: 'en' | 'hi' | 'hinglish';
+          rating?: number;
           generation_model?: string;
           generation_status?: string;
           regeneration_count?: number;
