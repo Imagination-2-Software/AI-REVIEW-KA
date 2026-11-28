@@ -21,6 +21,15 @@ export interface AIReviewPromptInput {
   length?: AppSettings['reviewLength'];
   variationSeed?: number;
   supabaseHotelId?: string | null;
+  feedbackId?: string | null;
+  qrSource?: string;
+}
+
+export interface AIReviewResult {
+  review: string;
+  feedbackId?: string;
+  reviewId?: string;
+  source: 'gemini-edge-function' | 'local-fallback';
 }
 
 const GENERATED_HISTORY_KEY = 'kashi_generated_review_hashes';
@@ -118,7 +127,7 @@ export const geminiService = {
   async generateReview(
     input: AIReviewPromptInput,
     onStepChange?: (step: string) => void
-  ): Promise<string> {
+  ): Promise<AIReviewResult> {
     if (onStepChange) {
       onStepChange('Understanding your experience...');
       await new Promise((r) => setTimeout(r, 600));
@@ -140,15 +149,19 @@ export const geminiService = {
       length,
       variationSeed = 0,
       supabaseHotelId,
+      feedbackId,
+      qrSource,
     } = input;
 
     const history = getGeneratedHistory();
 
-    // 1. Try Production Supabase Edge Function (Gemini API) first when configured
-    if (isSupabaseConfigured() && supabase) {
+    // 1. Try Production Supabase Edge Function (Gemini API + single-owner DB persistence)
+    if (isSupabaseConfigured() && supabase && supabaseHotelId) {
       try {
         const { data, error } = await supabase.functions.invoke('generate-review', {
           body: {
+            hotelId: supabaseHotelId,
+            feedbackId: feedbackId ?? null,
             hotelName,
             rating,
             categories,
@@ -156,18 +169,23 @@ export const geminiService = {
             language,
             tone,
             length,
-            variationSeed,
-            supabaseHotelId,
+            regenerationCount: variationSeed,
+            qrSource: qrSource || 'Hotel Official QR',
           },
         });
 
-        if (!error && data && typeof data.review === 'string' && data.review.trim()) {
+        if (!error && data && data.success && typeof data.review === 'string' && data.review.trim()) {
           const remoteReview = data.review.trim();
           saveToGeneratedHistory(remoteReview);
-          return remoteReview;
+          return {
+            review: remoteReview,
+            feedbackId: typeof data.feedbackId === 'string' ? data.feedbackId : undefined,
+            reviewId: typeof data.reviewId === 'string' ? data.reviewId : undefined,
+            source: 'gemini-edge-function',
+          };
         }
       } catch {
-        // Seamlessly fall back to local SEO combinatorial engine if Edge Function is not deployed yet
+        // Seamlessly fall back to local SEO combinatorial engine if Edge Function is unavailable
       }
     }
 
@@ -205,7 +223,10 @@ export const geminiService = {
     }
 
     saveToGeneratedHistory(candidate);
-    return candidate;
+    return {
+      review: candidate,
+      source: 'local-fallback',
+    };
   },
 };
 

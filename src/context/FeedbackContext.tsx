@@ -8,11 +8,22 @@ import { feedbackService } from '../services/supabase/feedback.service';
 import { reviewsService } from '../services/supabase/reviews.service';
 import { analyticsService as supabaseAnalyticsService } from '../services/supabase/analytics.service';
 
+interface SubmitFeedbackOptions {
+  persistedByEdgeFunction?: boolean;
+  remoteFeedbackId?: string;
+  remoteReviewId?: string;
+}
+
 interface FeedbackContextValue {
   submissions: FeedbackSubmission[];
   hotelQR: QRCodeData;
   qrCodes: QRCodeData[];
-  submitFeedback: (feedback: Omit<FeedbackSubmission, 'id' | 'timestamp'>) => string;
+  submitFeedback: (
+    feedback: Omit<FeedbackSubmission, 'id' | 'timestamp'>,
+    options?: SubmitFeedbackOptions
+  ) => string;
+  getRemoteFeedbackId: (localFeedbackId: string) => string | undefined;
+  setRemoteReviewId: (localFeedbackId: string, remoteReviewId: string) => void;
   saveGeneratedReviewRecord: (
     feedbackId: string,
     reviewText: string,
@@ -62,6 +73,7 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     localStorageService.getQRCodes()
   );
   const remoteFeedbackIdMap = useRef<Map<string, string>>(new Map());
+  const remoteReviewIdMap = useRef<Map<string, string>>(new Map());
   const pendingScanSource = useRef<string | null>(null);
   const lastSavedReviewHashMap = useRef<Map<string, string>>(new Map());
 
@@ -116,7 +128,7 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (remoteFeedback.length > 0) {
           const reviewByFeedbackId = new Map<string, string>();
           remoteReviews.forEach((r) => {
-            if (r.feedback_id) reviewByFeedbackId.set(r.feedback_id, r.review_text);
+            if (r.feedback_id) reviewByFeedbackId.set(r.feedback_id, r.generated_review);
           });
 
           const mapped: FeedbackSubmission[] = remoteFeedback.map((row) => ({
@@ -159,7 +171,10 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [supabaseHotelId, isAuthenticated]);
 
-  const submitFeedback = (data: Omit<FeedbackSubmission, 'id' | 'timestamp'>): string => {
+  const submitFeedback = (
+    data: Omit<FeedbackSubmission, 'id' | 'timestamp'>,
+    options?: SubmitFeedbackOptions
+  ): string => {
     const randomNum = Math.floor(1000 + Math.random() * 9000);
     const id = `GST-${randomNum}`;
     const newSubmission: FeedbackSubmission = {
@@ -170,6 +185,22 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     localStorageService.addFeedback(newSubmission);
     setSubmissions((prev) => [newSubmission, ...prev]);
+
+    // When Edge Function already persisted guests_feedback + generated_reviews, avoid duplicate inserts
+    if (options?.persistedByEdgeFunction) {
+      if (options.remoteFeedbackId) {
+        remoteFeedbackIdMap.current.set(id, options.remoteFeedbackId);
+      }
+      if (options.remoteReviewId) {
+        remoteReviewIdMap.current.set(id, options.remoteReviewId);
+      }
+      if (data.generatedReview) {
+        computeSha256Hex(data.generatedReview)
+          .then((h) => lastSavedReviewHashMap.current.set(id, h))
+          .catch(() => {});
+      }
+      return id;
+    }
 
     if (isSupabaseConfigured() && supabaseHotelId) {
       const feedbackUuid = crypto.randomUUID();
@@ -192,20 +223,28 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           if (data.generatedReview) {
             const reviewHash = await computeSha256Hex(data.generatedReview);
             lastSavedReviewHashMap.current.set(id, reviewHash);
-            await reviewsService
+            const savedReview = await reviewsService
               .saveGeneratedReview({
                 hotel_id: supabaseHotelId,
                 feedback_id: feedbackUuid,
-                review_text: data.generatedReview,
+                generated_review: data.generatedReview,
+                normalized_review: data.generatedReview
+                  .toLowerCase()
+                  .replace(/[^\p{L}\p{N}\s]/gu, '')
+                  .replace(/\s+/g, ' ')
+                  .trim(),
                 review_hash: reviewHash,
                 language: data.language,
-                rating: data.rating,
-                was_copied: data.copiedReview,
-                posted_to_google: data.clickedGoogleRedirect,
+                generation_model: 'local-seo-fallback',
+                generation_status: 'completed',
+                regeneration_count: 0,
+                google_redirected: data.clickedGoogleRedirect,
               })
-              .catch(() => {
-                // Ignore duplicate hash collision
-              });
+              .catch(() => null);
+
+            if (savedReview?.id) {
+              remoteReviewIdMap.current.set(id, savedReview.id);
+            }
           }
 
           await supabaseAnalyticsService.recordEvent({
@@ -222,6 +261,14 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     return id;
+  };
+
+  const getRemoteFeedbackId = (localFeedbackId: string): string | undefined => {
+    return remoteFeedbackIdMap.current.get(localFeedbackId);
+  };
+
+  const setRemoteReviewId = (localFeedbackId: string, remoteReviewId: string) => {
+    remoteReviewIdMap.current.set(localFeedbackId, remoteReviewId);
   };
 
   const saveGeneratedReviewRecord = (
@@ -244,17 +291,23 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (lastSavedReviewHashMap.current.get(feedbackId) === reviewHash) return;
         lastSavedReviewHashMap.current.set(feedbackId, reviewHash);
         const remoteFeedbackId = remoteFeedbackIdMap.current.get(feedbackId) ?? null;
-        await reviewsService.saveGeneratedReview({
+        const saved = await reviewsService.saveGeneratedReview({
           hotel_id: supabaseHotelId,
           feedback_id: remoteFeedbackId,
-          review_text: reviewText,
+          generated_review: reviewText,
+          normalized_review: reviewText
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}\s]/gu, '')
+            .replace(/\s+/g, ' ')
+            .trim(),
           review_hash: reviewHash,
           language,
-          rating,
-          was_edited: options?.wasEdited ?? false,
-          was_copied: options?.wasCopied ?? false,
-          posted_to_google: options?.postedToGoogle ?? false,
+          generation_model: options?.wasEdited ? 'guest-edited' : 'local-seo-fallback',
+          generation_status: 'completed',
+          regeneration_count: 1,
+          google_redirected: options?.postedToGoogle ?? false,
         });
+        remoteReviewIdMap.current.set(feedbackId, saved.id);
       })
       .catch(() => {
         // Ignore duplicate hash collisions
@@ -382,6 +435,8 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         hotelQR,
         qrCodes,
         submitFeedback,
+        getRemoteFeedbackId,
+        setRemoteReviewId,
         saveGeneratedReviewRecord,
         recordScan,
         recordGoogleRedirect,

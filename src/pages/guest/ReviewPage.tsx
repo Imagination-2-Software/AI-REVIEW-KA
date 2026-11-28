@@ -34,6 +34,8 @@ export const ReviewPage: React.FC = () => {
   const {
     recordScan,
     submitFeedback,
+    getRemoteFeedbackId,
+    setRemoteReviewId,
     saveGeneratedReviewRecord,
     recordGoogleRedirect,
     recordCopiedReview,
@@ -92,7 +94,7 @@ export const ReviewPage: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
     try {
-      const reviewText = await geminiService.generateReview(
+      const result = await geminiService.generateReview(
         {
           hotelName: profile.name,
           rating: (rating || 5) as StarRatingValue,
@@ -103,30 +105,38 @@ export const ReviewPage: React.FC = () => {
           length: settings.reviewLength,
           variationSeed: variationIndex,
           supabaseHotelId,
+          qrSource: 'Hotel Official QR',
         },
         (step) => setLoadingStepText(step)
       );
 
-      setGeneratedReview(reviewText);
+      setGeneratedReview(result.review);
 
       // Instantly copy generated review to clipboard
-      const autoCopied = await qrService.copyToClipboard(reviewText);
+      const autoCopied = await qrService.copyToClipboard(result.review);
       if (autoCopied) {
         setHasCopied(true);
         showToast('Review generated & copied to clipboard! Ready to paste on Google.', 'success');
       }
 
-      // Persist feedback submission to storage
-      const feedbackId = submitFeedback({
-        rating: (rating || 5) as StarRatingValue,
-        categories: selectedCategories,
-        customComment: customComment.trim() || undefined,
-        language: selectedLanguage,
-        generatedReview: reviewText,
-        qrSource: 'Hotel Official QR',
-        copiedReview: autoCopied,
-        clickedGoogleRedirect: false,
-      });
+      // Persist feedback submission to local state (and Supabase only if Edge Function did not persist)
+      const feedbackId = submitFeedback(
+        {
+          rating: (rating || 5) as StarRatingValue,
+          categories: selectedCategories,
+          customComment: customComment.trim() || undefined,
+          language: selectedLanguage,
+          generatedReview: result.review,
+          qrSource: 'Hotel Official QR',
+          copiedReview: autoCopied,
+          clickedGoogleRedirect: false,
+        },
+        {
+          persistedByEdgeFunction: result.source === 'gemini-edge-function',
+          remoteFeedbackId: result.feedbackId,
+          remoteReviewId: result.reviewId,
+        }
+      );
 
       setSavedFeedbackId(feedbackId);
     } catch (err) {
@@ -144,7 +154,11 @@ export const ReviewPage: React.FC = () => {
     setIsGenerating(true);
 
     try {
-      const newVariation = await geminiService.generateReview(
+      const existingRemoteFeedbackId = savedFeedbackId
+        ? getRemoteFeedbackId(savedFeedbackId)
+        : undefined;
+
+      const result = await geminiService.generateReview(
         {
           hotelName: profile.name,
           rating: (rating || 5) as StarRatingValue,
@@ -155,20 +169,25 @@ export const ReviewPage: React.FC = () => {
           length: settings.reviewLength,
           variationSeed: nextSeed,
           supabaseHotelId,
+          feedbackId: existingRemoteFeedbackId ?? null,
         },
         (step) => setLoadingStepText(step)
       );
 
-      setGeneratedReview(newVariation);
-      const autoCopied = await qrService.copyToClipboard(newVariation);
+      setGeneratedReview(result.review);
+      const autoCopied = await qrService.copyToClipboard(result.review);
       if (savedFeedbackId) {
-        saveGeneratedReviewRecord(
-          savedFeedbackId,
-          newVariation,
-          (rating || 5) as StarRatingValue,
-          selectedLanguage,
-          { wasCopied: autoCopied }
-        );
+        if (result.source === 'gemini-edge-function' && result.reviewId) {
+          setRemoteReviewId(savedFeedbackId, result.reviewId);
+        } else {
+          saveGeneratedReviewRecord(
+            savedFeedbackId,
+            result.review,
+            (rating || 5) as StarRatingValue,
+            selectedLanguage,
+            { wasCopied: autoCopied }
+          );
+        }
       }
       if (autoCopied) {
         setHasCopied(true);
