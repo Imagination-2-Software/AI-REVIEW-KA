@@ -3,6 +3,7 @@ import { FeedbackSubmission, QRCodeData, StarRatingValue } from '../types';
 import { localStorageService } from '../services/storage/localStorageService';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useHotel } from './HotelContext';
+import { useAuth } from './AuthContext';
 import { feedbackService } from '../services/supabase/feedback.service';
 import { reviewsService } from '../services/supabase/reviews.service';
 import { analyticsService as supabaseAnalyticsService } from '../services/supabase/analytics.service';
@@ -43,6 +44,7 @@ async function computeSha256Hex(text: string): Promise<string> {
 
 export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { supabaseHotelId } = useHotel();
+  const { isAuthenticated } = useAuth();
   const [submissions, setSubmissions] = useState<FeedbackSubmission[]>(() =>
     localStorageService.getFeedback()
   );
@@ -70,9 +72,9 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, []);
 
-  // Sync live feedback & scan counts from Supabase when hotelId is resolved
+  // Sync live feedback & scan counts from Supabase when authenticated admin & hotelId are ready
   useEffect(() => {
-    if (!isSupabaseConfigured() || !supabaseHotelId) return;
+    if (!isSupabaseConfigured() || !supabaseHotelId || !isAuthenticated) return;
 
     let cancelled = false;
     Promise.all([
@@ -127,7 +129,7 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => {
       cancelled = true;
     };
-  }, [supabaseHotelId]);
+  }, [supabaseHotelId, isAuthenticated]);
 
   const submitFeedback = (data: Omit<FeedbackSubmission, 'id' | 'timestamp'>): string => {
     const randomNum = Math.floor(1000 + Math.random() * 9000);

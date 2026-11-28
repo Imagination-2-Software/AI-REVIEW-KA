@@ -22,7 +22,7 @@ type LoginFormData = {
 
 export const AdminLoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const { login, demoCredentials } = useAuth();
+  const { login, demoCredentials, isSupabaseAuth } = useAuth();
   const { profile } = useHotel();
 
   const [showPassword, setShowPassword] = useState(false);
@@ -37,8 +37,8 @@ export const AdminLoginPage: React.FC = () => {
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: demoCredentials.email,
-      password: demoCredentials.pass,
+      email: isSupabaseAuth ? '' : demoCredentials.email,
+      password: isSupabaseAuth ? '' : demoCredentials.pass,
       rememberMe: true,
     },
   });
@@ -86,27 +86,29 @@ export const AdminLoginPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Demo Credentials Helper Pill */}
-        <div className="mb-5 p-3 rounded-2xl bg-blue-50/80 border border-blue-200/80 text-xs">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="font-bold text-[#142D4E] flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-[#2563EB]" />
-              Demo Credentials
-            </span>
-            <button
-              type="button"
-              onClick={handleFillDemo}
-              className="text-[11px] font-bold text-blue-700 hover:text-blue-900 underline transition"
-            >
-              Autofill Demo
-            </button>
+        {/* Demo Credentials Helper Pill (shown only in local demo mode) */}
+        {!isSupabaseAuth && (
+          <div className="mb-5 p-3 rounded-2xl bg-blue-50/80 border border-blue-200/80 text-xs">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="font-bold text-[#142D4E] flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-[#2563EB]" />
+                Demo Credentials
+              </span>
+              <button
+                type="button"
+                onClick={handleFillDemo}
+                className="text-[11px] font-bold text-blue-700 hover:text-blue-900 underline transition"
+              >
+                Autofill Demo
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-600 font-mono">
+              Email: <span className="text-slate-800 font-semibold">{demoCredentials.email}</span>
+              <br />
+              Pass: <span className="text-slate-800 font-semibold">{demoCredentials.pass}</span>
+            </p>
           </div>
-          <p className="text-[11px] text-slate-600 font-mono">
-            Email: <span className="text-slate-800 font-semibold">{demoCredentials.email}</span>
-            <br />
-            Pass: <span className="text-slate-800 font-semibold">{demoCredentials.pass}</span>
-          </p>
-        </div>
+        )}
 
         {/* Error Alert */}
         {errorMessage && (
