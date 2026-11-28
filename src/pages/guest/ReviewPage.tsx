@@ -221,37 +221,8 @@ export const ReviewPage: React.FC = () => {
     }
   };
 
-  // Post on Google New Tab Redirect
-  const handlePostOnGoogle = async () => {
-    // Fire celebratory confetti
-    try {
-      confetti({
-        particleCount: 80,
-        spread: 60,
-        origin: { y: 0.7 },
-        colors: ['#2563EB', '#142D4E', '#16A34A', '#F59E0B'],
-      });
-    } catch {
-      // Confetti fallback
-    }
-
-    // Copy latest review (including any user edits) to clipboard before opening new tab
-    const copied = await qrService.copyToClipboard(generatedReview);
-    if (copied) {
-      setHasCopied(true);
-    }
-
-    if (savedFeedbackId) {
-      if (copied) {
-        recordCopiedReview(savedFeedbackId);
-      }
-      recordGoogleRedirect(savedFeedbackId, {
-        text: generatedReview,
-        rating: (rating || 5) as StarRatingValue,
-        language: selectedLanguage,
-      });
-    }
-
+  // Post on Google New Tab Redirect (must keep window.open synchronous for mobile browsers)
+  const handlePostOnGoogle = () => {
     const DIRECT_GOOGLE_REVIEW_POPUP_URL =
       'https://www.google.com/search?kgmid=/g/11p31zm94t&hl=en-IN&q=Hotel+Kashi+Anupam&shem=dlvs1,epsd1,esd2e,rimspwouoe,sdpie&shndl=17&kgs=6ddbef3df0fc6bbe#lrd=0x398e2f2526a66a83:0x7465c0f5deb284a,3,,,,';
     const configuredUrl = profile.googleReviewUrl?.trim();
@@ -262,14 +233,51 @@ export const ReviewPage: React.FC = () => {
         ? DIRECT_GOOGLE_REVIEW_POPUP_URL
         : configuredUrl;
 
-    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    // Fire clipboard copy without awaiting so user-gesture token is preserved on mobile
+    if (generatedReview) {
+      qrService
+        .copyToClipboard(generatedReview)
+        .then((copied) => {
+          if (copied) {
+            setHasCopied(true);
+            if (savedFeedbackId) {
+              recordCopiedReview(savedFeedbackId);
+            }
+          }
+        })
+        .catch(() => {});
+    }
 
-    showToast('Review copied! Select your stars & paste it in the new Google tab.', 'success');
+    if (savedFeedbackId) {
+      recordGoogleRedirect(savedFeedbackId, {
+        text: generatedReview,
+        rating: (rating || 5) as StarRatingValue,
+        language: selectedLanguage,
+      });
+    }
 
-    // Navigate to completion / thank you screen
-    setTimeout(() => {
-      navigate('/review/success');
-    }, 1200);
+    // Open Google review popup URL synchronously inside click handler
+    const openedTab = window.open(targetUrl, '_blank');
+    if (openedTab) {
+      openedTab.opener = null;
+      try {
+        confetti({
+          particleCount: 80,
+          spread: 60,
+          origin: { y: 0.7 },
+          colors: ['#2563EB', '#142D4E', '#16A34A', '#F59E0B'],
+        });
+      } catch {
+        // Confetti fallback
+      }
+      showToast('Review copied! Select your stars & paste it in the new Google tab.', 'success');
+      setTimeout(() => {
+        navigate('/review/success');
+      }, 1200);
+    } else {
+      // Mobile in-app browser / popup blocker fallback: navigate directly in same tab
+      window.location.assign(targetUrl);
+    }
   };
 
   return (
