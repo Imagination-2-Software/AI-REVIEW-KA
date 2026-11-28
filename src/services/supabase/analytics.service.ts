@@ -11,24 +11,19 @@ export interface AnalyticsSummary {
 }
 
 export interface AnalyticsService {
-  recordEvent(payload: QRAnalyticsInsert): Promise<QRAnalyticsRow>;
+  recordEvent(payload: QRAnalyticsInsert): Promise<void>;
   getEventCounts(hotelId: string): Promise<AnalyticsSummary>;
   listRecentEvents(hotelId: string, limit?: number): Promise<QRAnalyticsRow[]>;
 }
 
 export const analyticsService: AnalyticsService = {
-  async recordEvent(payload: QRAnalyticsInsert): Promise<QRAnalyticsRow> {
+  async recordEvent(payload: QRAnalyticsInsert): Promise<void> {
     const client = getSupabaseClient();
-    const { data, error } = await client
-      .from('qr_analytics')
-      .insert(payload)
-      .select()
-      .single();
+    const { error } = await client.from('qr_analytics').insert(payload);
 
     if (error) {
       throw new Error(`Failed to record QR analytics event: ${error.message}`);
     }
-    return data;
   },
 
   async getEventCounts(hotelId: string): Promise<AnalyticsSummary> {

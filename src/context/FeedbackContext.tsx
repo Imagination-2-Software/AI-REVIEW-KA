@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { FeedbackSubmission, QRCodeData, StarRatingValue } from '../types';
+import { FeedbackSubmission, QRCodeData, StarRatingValue, ReviewLanguage } from '../types';
 import { localStorageService } from '../services/storage/localStorageService';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useHotel } from './HotelContext';
@@ -13,8 +13,18 @@ interface FeedbackContextValue {
   hotelQR: QRCodeData;
   qrCodes: QRCodeData[];
   submitFeedback: (feedback: Omit<FeedbackSubmission, 'id' | 'timestamp'>) => string;
+  saveGeneratedReviewRecord: (
+    feedbackId: string,
+    reviewText: string,
+    rating: StarRatingValue,
+    language: ReviewLanguage,
+    options?: { wasEdited?: boolean; wasCopied?: boolean; postedToGoogle?: boolean }
+  ) => void;
   recordScan: (sourceCode?: string) => void;
-  recordGoogleRedirect: (feedbackId: string) => void;
+  recordGoogleRedirect: (
+    feedbackId: string,
+    finalReview?: { text: string; rating: StarRatingValue; language: ReviewLanguage }
+  ) => void;
   recordCopiedReview: (feedbackId: string) => void;
   addQRCode: (name: string, placement: string, code?: string) => QRCodeData;
   toggleQRCode: (id: string) => void;
@@ -52,6 +62,8 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     localStorageService.getQRCodes()
   );
   const remoteFeedbackIdMap = useRef<Map<string, string>>(new Map());
+  const pendingScanSource = useRef<string | null>(null);
+  const lastSavedReviewHashMap = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
     const handleFeedbackChange = () => setSubmissions(localStorageService.getFeedback());
@@ -71,6 +83,22 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       window.removeEventListener('kashi_data_reset', handleReset);
     };
   }, []);
+
+  // Flush any QR scan that occurred before supabaseHotelId finished loading
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !supabaseHotelId || !pendingScanSource.current) return;
+    const source = pendingScanSource.current;
+    pendingScanSource.current = null;
+    supabaseAnalyticsService
+      .recordEvent({
+        hotel_id: supabaseHotelId,
+        qr_code_key: 'hotel',
+        event_type: 'scan',
+        source,
+        user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
+      })
+      .catch(() => {});
+  }, [supabaseHotelId]);
 
   // Sync live feedback & scan counts from Supabase when authenticated admin & hotelId are ready
   useEffect(() => {
@@ -144,8 +172,12 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSubmissions((prev) => [newSubmission, ...prev]);
 
     if (isSupabaseConfigured() && supabaseHotelId) {
+      const feedbackUuid = crypto.randomUUID();
+      remoteFeedbackIdMap.current.set(id, feedbackUuid);
+
       feedbackService
         .submitFeedback({
+          id: feedbackUuid,
           hotel_id: supabaseHotelId,
           guest_code: id,
           rating: data.rating,
@@ -156,15 +188,14 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           copied_review: data.copiedReview,
           clicked_google_redirect: data.clickedGoogleRedirect,
         })
-        .then(async (savedRow) => {
-          remoteFeedbackIdMap.current.set(id, savedRow.id);
-
+        .then(async () => {
           if (data.generatedReview) {
             const reviewHash = await computeSha256Hex(data.generatedReview);
+            lastSavedReviewHashMap.current.set(id, reviewHash);
             await reviewsService
               .saveGeneratedReview({
                 hotel_id: supabaseHotelId,
-                feedback_id: savedRow.id,
+                feedback_id: feedbackUuid,
                 review_text: data.generatedReview,
                 review_hash: reviewHash,
                 language: data.language,
@@ -173,7 +204,7 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 posted_to_google: data.clickedGoogleRedirect,
               })
               .catch(() => {
-                // Ignore duplicate hash collision on background log
+                // Ignore duplicate hash collision
               });
           }
 
@@ -193,13 +224,54 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return id;
   };
 
+  const saveGeneratedReviewRecord = (
+    feedbackId: string,
+    reviewText: string,
+    rating: StarRatingValue,
+    language: ReviewLanguage,
+    options?: { wasEdited?: boolean; wasCopied?: boolean; postedToGoogle?: boolean }
+  ) => {
+    if (!reviewText.trim()) return;
+
+    setSubmissions((prev) =>
+      prev.map((item) => (item.id === feedbackId ? { ...item, generatedReview: reviewText } : item))
+    );
+
+    if (!isSupabaseConfigured() || !supabaseHotelId) return;
+
+    computeSha256Hex(reviewText)
+      .then(async (reviewHash) => {
+        if (lastSavedReviewHashMap.current.get(feedbackId) === reviewHash) return;
+        lastSavedReviewHashMap.current.set(feedbackId, reviewHash);
+        const remoteFeedbackId = remoteFeedbackIdMap.current.get(feedbackId) ?? null;
+        await reviewsService.saveGeneratedReview({
+          hotel_id: supabaseHotelId,
+          feedback_id: remoteFeedbackId,
+          review_text: reviewText,
+          review_hash: reviewHash,
+          language,
+          rating,
+          was_edited: options?.wasEdited ?? false,
+          was_copied: options?.wasCopied ?? false,
+          posted_to_google: options?.postedToGoogle ?? false,
+        });
+      })
+      .catch(() => {
+        // Ignore duplicate hash collisions
+      });
+  };
+
   const hotelQR = qrCodes[0] || localStorageService.getPermanentQRCode();
 
   const recordScan = (sourceCode?: string) => {
     localStorageService.recordQRScan(sourceCode);
     setQrCodes(localStorageService.getQRCodes());
 
-    if (isSupabaseConfigured() && supabaseHotelId) {
+    if (isSupabaseConfigured()) {
+      if (!supabaseHotelId) {
+        pendingScanSource.current = sourceCode || 'hotel';
+        return;
+      }
       supabaseAnalyticsService
         .recordEvent({
           hotel_id: supabaseHotelId,
@@ -214,13 +286,34 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const recordGoogleRedirect = (feedbackId: string) => {
+  const recordGoogleRedirect = (
+    feedbackId: string,
+    finalReview?: { text: string; rating: StarRatingValue; language: ReviewLanguage }
+  ) => {
     localStorageService.updateFeedbackRedirect(feedbackId);
     setSubmissions((prev) =>
-      prev.map((item) => (item.id === feedbackId ? { ...item, clickedGoogleRedirect: true } : item))
+      prev.map((item) =>
+        item.id === feedbackId
+          ? {
+              ...item,
+              clickedGoogleRedirect: true,
+              generatedReview: finalReview?.text || item.generatedReview,
+            }
+          : item
+      )
     );
 
     if (isSupabaseConfigured() && supabaseHotelId) {
+      if (finalReview?.text) {
+        saveGeneratedReviewRecord(
+          feedbackId,
+          finalReview.text,
+          finalReview.rating,
+          finalReview.language,
+          { wasEdited: true, wasCopied: true, postedToGoogle: true }
+        );
+      }
+
       const remoteId = remoteFeedbackIdMap.current.get(feedbackId);
       if (remoteId) {
         feedbackService
@@ -289,6 +382,7 @@ export const FeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         hotelQR,
         qrCodes,
         submitFeedback,
+        saveGeneratedReviewRecord,
         recordScan,
         recordGoogleRedirect,
         recordCopiedReview,

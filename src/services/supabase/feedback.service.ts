@@ -13,24 +13,23 @@ export interface FeedbackListOptions {
 }
 
 export interface FeedbackService {
-  submitFeedback(payload: GuestFeedbackInsert): Promise<GuestFeedbackRow>;
+  submitFeedback(payload: GuestFeedbackInsert): Promise<{ id: string }>;
   listFeedback(options: FeedbackListOptions): Promise<GuestFeedbackRow[]>;
-  updateFeedbackFlags(feedbackId: string, updates: GuestFeedbackUpdate): Promise<GuestFeedbackRow>;
+  updateFeedbackFlags(feedbackId: string, updates: GuestFeedbackUpdate): Promise<void>;
 }
 
 export const feedbackService: FeedbackService = {
-  async submitFeedback(payload: GuestFeedbackInsert): Promise<GuestFeedbackRow> {
+  async submitFeedback(payload: GuestFeedbackInsert): Promise<{ id: string }> {
     const client = getSupabaseClient();
-    const { data, error } = await client
+    const id = payload.id || crypto.randomUUID();
+    const { error } = await client
       .from('guests_feedback')
-      .insert(payload)
-      .select()
-      .single();
+      .insert({ ...payload, id });
 
     if (error) {
       throw new Error(`Failed to submit guest feedback: ${error.message}`);
     }
-    return data;
+    return { id };
   },
 
   async listFeedback(options: FeedbackListOptions): Promise<GuestFeedbackRow[]> {
@@ -61,18 +60,15 @@ export const feedbackService: FeedbackService = {
   async updateFeedbackFlags(
     feedbackId: string,
     updates: GuestFeedbackUpdate
-  ): Promise<GuestFeedbackRow> {
+  ): Promise<void> {
     const client = getSupabaseClient();
-    const { data, error } = await client
+    const { error } = await client
       .from('guests_feedback')
       .update(updates)
-      .eq('id', feedbackId)
-      .select()
-      .single();
+      .eq('id', feedbackId);
 
     if (error) {
       throw new Error(`Failed to update feedback flags: ${error.message}`);
     }
-    return data;
   },
 };

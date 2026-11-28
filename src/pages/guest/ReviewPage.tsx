@@ -31,7 +31,13 @@ export const ReviewPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { profile, settings, supabaseHotelId } = useHotel();
-  const { recordScan, submitFeedback, recordGoogleRedirect, recordCopiedReview } = useFeedback();
+  const {
+    recordScan,
+    submitFeedback,
+    saveGeneratedReviewRecord,
+    recordGoogleRedirect,
+    recordCopiedReview,
+  } = useFeedback();
   const { showToast } = useToast();
 
   const sourceParam = searchParams.get('source') || 'Direct';
@@ -155,6 +161,15 @@ export const ReviewPage: React.FC = () => {
 
       setGeneratedReview(newVariation);
       const autoCopied = await qrService.copyToClipboard(newVariation);
+      if (savedFeedbackId) {
+        saveGeneratedReviewRecord(
+          savedFeedbackId,
+          newVariation,
+          (rating || 5) as StarRatingValue,
+          selectedLanguage,
+          { wasCopied: autoCopied }
+        );
+      }
       if (autoCopied) {
         setHasCopied(true);
         if (savedFeedbackId) {
@@ -211,7 +226,11 @@ export const ReviewPage: React.FC = () => {
       if (copied) {
         recordCopiedReview(savedFeedbackId);
       }
-      recordGoogleRedirect(savedFeedbackId);
+      recordGoogleRedirect(savedFeedbackId, {
+        text: generatedReview,
+        rating: (rating || 5) as StarRatingValue,
+        language: selectedLanguage,
+      });
     }
 
     const configuredUrl = profile.googleReviewUrl?.trim();

@@ -5,28 +5,24 @@ export type GeneratedReviewInsert = Database['public']['Tables']['generated_revi
 export type GeneratedReviewUpdate = Database['public']['Tables']['generated_reviews']['Update'];
 
 export interface ReviewsService {
-  saveGeneratedReview(payload: GeneratedReviewInsert): Promise<GeneratedReviewRow>;
+  saveGeneratedReview(payload: GeneratedReviewInsert): Promise<{ id: string }>;
   isReviewHashUsed(hotelId: string, reviewHash: string): Promise<boolean>;
   listRecentReviews(hotelId: string, limit?: number): Promise<GeneratedReviewRow[]>;
-  updateReviewInteraction(
-    reviewId: string,
-    updates: GeneratedReviewUpdate
-  ): Promise<GeneratedReviewRow>;
+  updateReviewInteraction(reviewId: string, updates: GeneratedReviewUpdate): Promise<void>;
 }
 
 export const reviewsService: ReviewsService = {
-  async saveGeneratedReview(payload: GeneratedReviewInsert): Promise<GeneratedReviewRow> {
+  async saveGeneratedReview(payload: GeneratedReviewInsert): Promise<{ id: string }> {
     const client = getSupabaseClient();
-    const { data, error } = await client
+    const id = payload.id || crypto.randomUUID();
+    const { error } = await client
       .from('generated_reviews')
-      .insert(payload)
-      .select()
-      .single();
+      .insert({ ...payload, id });
 
     if (error) {
       throw new Error(`Failed to save generated review: ${error.message}`);
     }
-    return data;
+    return { id };
   },
 
   async isReviewHashUsed(hotelId: string, reviewHash: string): Promise<boolean> {
@@ -61,18 +57,15 @@ export const reviewsService: ReviewsService = {
   async updateReviewInteraction(
     reviewId: string,
     updates: GeneratedReviewUpdate
-  ): Promise<GeneratedReviewRow> {
+  ): Promise<void> {
     const client = getSupabaseClient();
-    const { data, error } = await client
+    const { error } = await client
       .from('generated_reviews')
       .update(updates)
-      .eq('id', reviewId)
-      .select()
-      .single();
+      .eq('id', reviewId);
 
     if (error) {
       throw new Error(`Failed to update review interaction: ${error.message}`);
     }
-    return data;
   },
 };
