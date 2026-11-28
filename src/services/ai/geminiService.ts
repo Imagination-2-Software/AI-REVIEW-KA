@@ -1,5 +1,5 @@
 import { StarRatingValue, ReviewLanguage, AppSettings } from '../../types';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { reviewsService } from '../supabase/reviews.service';
 
 export interface AIReviewPromptInput {
@@ -136,11 +136,41 @@ export const geminiService = {
       categories,
       customComment,
       language = 'en',
+      tone,
+      length,
       variationSeed = 0,
       supabaseHotelId,
     } = input;
 
     const history = getGeneratedHistory();
+
+    // 1. Try Production Supabase Edge Function (Gemini API) first when configured
+    if (isSupabaseConfigured() && supabase) {
+      try {
+        const { data, error } = await supabase.functions.invoke('generate-review', {
+          body: {
+            hotelName,
+            rating,
+            categories,
+            customComment,
+            language,
+            tone,
+            length,
+            variationSeed,
+            supabaseHotelId,
+          },
+        });
+
+        if (!error && data && typeof data.review === 'string' && data.review.trim()) {
+          const remoteReview = data.review.trim();
+          saveToGeneratedHistory(remoteReview);
+          return remoteReview;
+        }
+      } catch {
+        // Seamlessly fall back to local SEO combinatorial engine if Edge Function is not deployed yet
+      }
+    }
+
     let candidate = '';
     const checkRemote = Boolean(supabaseHotelId && isSupabaseConfigured());
 
