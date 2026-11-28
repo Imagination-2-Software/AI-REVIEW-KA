@@ -30,7 +30,7 @@ type StepNumber = 1 | 2 | 3 | 4;
 export const ReviewPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { profile, settings } = useHotel();
+  const { profile, settings, supabaseHotelId } = useHotel();
   const { recordScan, submitFeedback, recordGoogleRedirect, recordCopiedReview } = useFeedback();
   const { showToast } = useToast();
 
@@ -96,6 +96,7 @@ export const ReviewPage: React.FC = () => {
           tone: settings.reviewTone,
           length: settings.reviewLength,
           variationSeed: variationIndex,
+          supabaseHotelId,
         },
         (step) => setLoadingStepText(step)
       );
@@ -147,6 +148,7 @@ export const ReviewPage: React.FC = () => {
           tone: settings.reviewTone,
           length: settings.reviewLength,
           variationSeed: nextSeed,
+          supabaseHotelId,
         },
         (step) => setLoadingStepText(step)
       );

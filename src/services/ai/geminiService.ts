@@ -1,4 +1,6 @@
 import { StarRatingValue, ReviewLanguage, AppSettings } from '../../types';
+import { isSupabaseConfigured } from '../../lib/supabase';
+import { reviewsService } from '../supabase/reviews.service';
 
 export interface AIReviewPromptInput {
   hotelName: string;
@@ -18,6 +20,7 @@ export interface AIReviewPromptInput {
   tone?: AppSettings['reviewTone'];
   length?: AppSettings['reviewLength'];
   variationSeed?: number;
+  supabaseHotelId?: string | null;
 }
 
 const GENERATED_HISTORY_KEY = 'kashi_generated_review_hashes';
@@ -49,6 +52,23 @@ const MAX_LOCAL_HISTORY = 1000;
 
 function normalizeReviewFingerprint(text: string): string {
   return text.toLowerCase().replace(/\s+/g, ' ').replace(/[^\p{L}\p{N}\s]/gu, '').trim();
+}
+
+async function computeReviewSha256(text: string): Promise<string> {
+  const normalized = text.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoded = new TextEncoder().encode(normalized);
+    const buffer = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(buffer))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `fnv1a_${(hash >>> 0).toString(16)}`;
 }
 
 function getGeneratedHistory(): Set<string> {
@@ -117,12 +137,14 @@ export const geminiService = {
       customComment,
       language = 'en',
       variationSeed = 0,
+      supabaseHotelId,
     } = input;
 
     const history = getGeneratedHistory();
     let candidate = '';
+    const checkRemote = Boolean(supabaseHotelId && isSupabaseConfigured());
 
-    // Try up to 40 combinatorial passes to guarantee an unseen review on this device
+    // Try up to 40 combinatorial passes to guarantee an unseen review locally & in Supabase
     for (let attempt = 0; attempt < 40; attempt++) {
       const salt = variationSeed * 17 + attempt * 31 + Math.floor(Math.random() * 10000);
       if (language === 'hi') {
@@ -133,9 +155,23 @@ export const geminiService = {
         candidate = generateEnglishSEOReview(hotelName, rating, categories, customComment, salt);
       }
 
-      if (!history.has(normalizeReviewFingerprint(candidate))) {
-        break;
+      if (history.has(normalizeReviewFingerprint(candidate))) {
+        continue;
       }
+
+      if (checkRemote && supabaseHotelId) {
+        try {
+          const hash = await computeReviewSha256(candidate);
+          const alreadyUsed = await reviewsService.isReviewHashUsed(supabaseHotelId, hash);
+          if (alreadyUsed) {
+            continue;
+          }
+        } catch {
+          // Non-blocking: fall back to local uniqueness if network/permissions fail
+        }
+      }
+
+      break;
     }
 
     saveToGeneratedHistory(candidate);
