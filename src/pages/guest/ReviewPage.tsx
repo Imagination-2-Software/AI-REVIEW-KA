@@ -252,10 +252,14 @@ export const ReviewPage: React.FC = () => {
       });
     }
 
+    const DIRECT_GOOGLE_REVIEW_POPUP_URL =
+      'https://www.google.com/search?kgmid=/g/11p31zm94t&hl=en-IN&q=Hotel+Kashi+Anupam&shem=dlvs1,epsd1,esd2e,rimspwouoe,sdpie&shndl=17&kgs=6ddbef3df0fc6bbe#lrd=0x398e2f2526a66a83:0x7465c0f5deb284a,3,,,,';
     const configuredUrl = profile.googleReviewUrl?.trim();
     const targetUrl =
-      !configuredUrl || configuredUrl.includes('ChIJKashiAnupamVaranasiOfficial')
-        ? 'https://share.google/mjYNNgb56M3WUDPhf'
+      !configuredUrl ||
+      configuredUrl.includes('ChIJKashiAnupamVaranasiOfficial') ||
+      configuredUrl === 'https://share.google/mjYNNgb56M3WUDPhf'
+        ? DIRECT_GOOGLE_REVIEW_POPUP_URL
         : configuredUrl;
 
     window.open(targetUrl, '_blank', 'noopener,noreferrer');

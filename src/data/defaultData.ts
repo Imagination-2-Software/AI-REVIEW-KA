@@ -10,8 +10,9 @@ export const DEFAULT_HOTEL_PROFILE: HotelProfile = {
   phone: '+91 94520 89201',
   email: 'stay@kashianupamhotel.com',
   websiteUrl: 'https://kashianupamhotel.com',
-  // Configurable Google Review link
-  googleReviewUrl: 'https://share.google/mjYNNgb56M3WUDPhf',
+  // Configurable Google Review link (opens Write-a-Review popup directly)
+  googleReviewUrl:
+    'https://www.google.com/search?kgmid=/g/11p31zm94t&hl=en-IN&q=Hotel+Kashi+Anupam&shem=dlvs1,epsd1,esd2e,rimspwouoe,sdpie&shndl=17&kgs=6ddbef3df0fc6bbe#lrd=0x398e2f2526a66a83:0x7465c0f5deb284a,3,,,,',
   defaultLanguage: 'en',
   welcomeTitle: 'Thank You for Choosing Us!',
   welcomeSubtitle: "We hope you had a wonderful experience in Varanasi. We'd love to hear your feedback.",

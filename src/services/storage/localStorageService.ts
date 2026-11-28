@@ -18,7 +18,8 @@ export const localStorageService = {
       const parsed = JSON.parse(data);
       const isOldPlaceholder =
         !parsed.googleReviewUrl ||
-        parsed.googleReviewUrl.includes('ChIJKashiAnupamVaranasiOfficial');
+        parsed.googleReviewUrl.includes('ChIJKashiAnupamVaranasiOfficial') ||
+        parsed.googleReviewUrl === 'https://share.google/mjYNNgb56M3WUDPhf';
       const resolvedProfile = {
         ...DEFAULT_HOTEL_PROFILE,
         ...parsed,

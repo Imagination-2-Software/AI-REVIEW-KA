@@ -28,7 +28,10 @@ function mapHotelRowToProfile(row: HotelRow, fallback: HotelProfile): HotelProfi
     phone: row.phone ?? fallback.phone,
     email: row.email ?? fallback.email,
     websiteUrl: row.website_url ?? fallback.websiteUrl,
-    googleReviewUrl: row.google_review_url ?? fallback.googleReviewUrl,
+    googleReviewUrl:
+      !row.google_review_url || row.google_review_url === 'https://share.google/mjYNNgb56M3WUDPhf'
+        ? fallback.googleReviewUrl
+        : row.google_review_url,
     defaultLanguage: row.default_language ?? fallback.defaultLanguage,
     welcomeTitle: row.welcome_title ?? fallback.welcomeTitle,
     welcomeSubtitle: row.welcome_subtitle ?? fallback.welcomeSubtitle,
