@@ -30,9 +30,9 @@ export const QRDownloadPage: React.FC = () => {
   const [isDownloading, setIsDownloading] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
 
-  // Full Site URL as requested by user
-  const siteUrl = typeof window !== 'undefined' ? window.location.origin : 'https://kashianupamhotel.com';
-  const reviewUrl = `${siteUrl}/review`;
+  // Permanent production site URL for QR scan, share, and copy
+  const siteUrl = 'https://ai-review-ka.vercel.app';
+  const reviewUrl = siteUrl;
 
   // 1. Download QR as PNG
   const handleDownload = async () => {

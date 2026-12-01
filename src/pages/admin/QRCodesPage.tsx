@@ -35,7 +35,7 @@ export const QRCodesPage: React.FC = () => {
   const [isDownloading, setIsDownloading] = useState(false);
 
   // Permanent destination URL
-  const permanentTargetUrl = qrService.getAbsoluteUrl('/review');
+  const permanentTargetUrl = 'https://ai-review-ka.vercel.app';
   const totalScans = hotelQR.scansCount || 1438;
   const totalSubmissions = submissions.length;
   const conversionRate = totalScans > 0 ? ((totalSubmissions / totalScans) * 100).toFixed(1) : '0';
