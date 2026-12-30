@@ -2,10 +2,10 @@ import { QRCodeData } from '../../types';
 
 export const qrService = {
   /**
-   * Generates the absolute URL for the permanent QR code target (/review)
+   * Generates the absolute URL for the permanent QR code target
    */
-  getAbsoluteUrl(targetPath = '/review'): string {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kashianupamhotel.com';
+  getAbsoluteUrl(targetPath = '/'): string {
+    const origin = 'https://ai-review-ka.vercel.app';
     const cleanPath = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
     return `${origin}${cleanPath}`;
   },

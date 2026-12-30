@@ -31,7 +31,7 @@ export const QRDownloadPage: React.FC = () => {
   const [showShareModal, setShowShareModal] = useState(false);
 
   // Permanent production site URL for QR scan, share, and copy
-  const siteUrl = 'https://ai-review-ka.vercel.app';
+  const siteUrl = 'https://ai-review-ka.vercel.app/';
   const reviewUrl = siteUrl;
 
   // 1. Download QR as PNG

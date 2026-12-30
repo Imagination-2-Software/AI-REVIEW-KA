@@ -37,8 +37,7 @@ export const QRCodeModal: React.FC<QRCodeModalProps> = ({
   const isCreate = mode === 'create';
 
   const previewSlug = customSlug || (name ? name.toLowerCase().replace(/[^a-z0-9]/g, '-') : 'custom');
-  const targetPath = isCreate ? `/review?source=${previewSlug}` : qrCode?.targetPath || '/review';
-  const fullTargetUrl = qrService.getAbsoluteUrl(targetPath);
+  const fullTargetUrl = 'https://ai-review-ka.vercel.app/';
 
   const handleCopyLink = async () => {
     const success = await qrService.copyToClipboard(fullTargetUrl);
